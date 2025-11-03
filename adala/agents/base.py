@@ -370,30 +370,48 @@ class Agent(BaseModel, ABC):
             first_skill_with_errors = skill_mismatch.any(axis=0).idxmax()
 
             accuracy = feedback.get_accuracy()
+
+            # --- START: Patched code to check accuracy --- 
+            if all(acc >= accuracy_threshold for acc in accuracy.values()):
+                print_text(
+                    f"Accuracy threshold ({accuracy_threshold*100:0.2f}%) reached for all skills. Stopping...",
+                    style="bold green"
+                )
+                break # This breaks the main learning iteration loop
+            # --- END: Patched code ---
+
             # TODO: iterating over skill can be more complex, and we should take order into account
             for skill_output, skill_name in self.skills.get_skill_outputs().items():
                 skill = self.skills[skill_name]
                 if skill.frozen:
                     continue
+                
+                # Only improve skills that are *below* the threshold
+                if accuracy[skill_output] < accuracy_threshold:
+                    print_text(
+                        f'Skill output to improve: "{skill_output}" (Skill="{skill_name}")\n'
+                        f"Accuracy = {accuracy[skill_output] * 100:0.2f}% (Threshold: {accuracy_threshold*100:0.2f}%)",
+                        style="bold red",
+                    )
 
-                print_text(
-                    f'Skill output to improve: "{skill_output}" (Skill="{skill_name}")\n'
-                    f"Accuracy = {accuracy[skill_output] * 100:0.2f}%",
-                    style="bold red",
-                )
+                    old_instructions = skill.instructions
+                    skill.improve(
+                        predictions, skill_output, feedback, runtime=teacher_runtime
+                    )
 
-                old_instructions = skill.instructions
-                skill.improve(
-                    predictions, skill_output, feedback, runtime=teacher_runtime
-                )
+                    if is_running_in_jupyter():
+                        highlight_differences(old_instructions, skill.instructions)
+                    else:
+                        print_text(skill.instructions, style="bold green")
 
-                if is_running_in_jupyter():
-                    highlight_differences(old_instructions, skill.instructions)
+                    if skill_name == first_skill_with_errors:
+                        break
                 else:
-                    print_text(skill.instructions, style="bold green")
-
-                if skill_name == first_skill_with_errors:
-                    break
+                    # Skill is above threshold, no improvement needed
+                    print_text(
+                        f'Skill "{skill_name}" OK. Accuracy = {accuracy[skill_output] * 100:0.2f}% (Threshold: {accuracy_threshold*100:0.2f}%)',
+                        style="bold green"
+                    )
 
         print_text("Train is done!")
 
