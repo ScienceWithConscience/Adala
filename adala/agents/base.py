@@ -371,8 +371,9 @@ class Agent(BaseModel, ABC):
 
             accuracy = feedback.get_accuracy()
 
-            # --- START: Patched code to check accuracy --- 
-            if all(acc >= accuracy_threshold for acc in accuracy.values()):
+            # --- START: Patched code to check accuracy ---
+            # We iterate over `accuracy` directly, as it is a pandas.Series
+            if all(acc >= accuracy_threshold for acc in accuracy):
                 print_text(
                     f"Accuracy threshold ({accuracy_threshold*100:0.2f}%) reached for all skills. Stopping...",
                     style="bold green"
@@ -385,12 +386,14 @@ class Agent(BaseModel, ABC):
                 skill = self.skills[skill_name]
                 if skill.frozen:
                     continue
-                
-                # Only improve skills that are *below* the threshold
-                if accuracy[skill_output] < accuracy_threshold:
+
+                # --- START: Patched code to check individual skill accuracy ---
+                # Only refine skills that are *below* the threshold
+                current_skill_accuracy = accuracy.get(skill_output, 0)
+                if current_skill_accuracy < accuracy_threshold:
                     print_text(
                         f'Skill output to improve: "{skill_output}" (Skill="{skill_name}")\n'
-                        f"Accuracy = {accuracy[skill_output] * 100:0.2f}% (Threshold: {accuracy_threshold*100:0.2f}%)",
+                        f"Accuracy = {current_skill_accuracy * 100:0.2f}% (Target: {accuracy_threshold*100:0.2f}%)",
                         style="bold red",
                     )
 
@@ -405,13 +408,14 @@ class Agent(BaseModel, ABC):
                         print_text(skill.instructions, style="bold green")
 
                     if skill_name == first_skill_with_errors:
-                        break
+                        break # This breaks the inner skill loop
                 else:
-                    # Skill is above threshold, no improvement needed
+                    # This skill is already good enough, skip refinement
                     print_text(
-                        f'Skill "{skill_name}" OK. Accuracy = {accuracy[skill_output] * 100:0.2f}% (Threshold: {accuracy_threshold*100:0.2f}%)',
-                        style="bold green"
+                        f'Skill "{skill_name}" already meets threshold ({current_skill_accuracy * 100:0.2f}%). Skipping refinement.',
+                        style="bold"
                     )
+            # --- END: Patched code ---
 
         print_text("Train is done!")
 
