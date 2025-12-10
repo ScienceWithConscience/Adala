@@ -331,14 +331,6 @@ class Agent(BaseModel, ABC):
     ):
         """
         Enables the agent to learn and improve its skills based on interactions with its environment.
-
-        Args:
-            learning_iterations (int, optional): The number of iterations for learning. Defaults to 3.
-            accuracy_threshold (float, optional): The desired accuracy threshold to reach. Defaults to 0.9.
-            update_memory (bool, optional): Flag to determine if memory should be updated after learning. Defaults to True.
-            num_feedbacks (int, optional): The number of predictions to request feedback for. Defaults to None.
-            runtime (str, optional): The runtime to be used for the learning process. Defaults to None.
-            teacher_runtime (str, optional): The teacher runtime to be used for the learning process. Defaults to None.
         """
 
         runtime = self.get_runtime(runtime=runtime)
@@ -354,41 +346,43 @@ class Agent(BaseModel, ABC):
             feedback = self.environment.get_feedback(
                 self.skills, predictions, num_feedbacks=num_feedbacks
             )
-            # TODO: this is just pretty printing - remove later for efficiency
+            
+            # Print feedback (Optional logging)
             print("Predictions and feedback:")
             print_dataframe(
                 feedback.feedback.rename(
                     columns=lambda x: x + "__fb" if x in predictions.columns else x
                 ).merge(predictions, left_index=True, right_index=True)
             )
-            # -----------------------------
-            skill_mismatch = feedback.match.fillna(True) == False
-            has_errors = skill_mismatch.any(axis=1).any()
-            if not has_errors:
-                print_text("No errors found!")
-                continue
-            first_skill_with_errors = skill_mismatch.any(axis=0).idxmax()
 
+            # --- MOVED UP: ACCURACY CHECK ---
+            # We check this FIRST. If we hit the target, we stop immediately.
             accuracy = feedback.get_accuracy()
-
-            # --- START: Patched code to check accuracy ---
-            # We iterate over `accuracy` directly, as it is a pandas.Series
             if all(acc >= accuracy_threshold for acc in accuracy):
                 print_text(
                     f"Accuracy threshold ({accuracy_threshold*100:0.2f}%) reached for all skills. Stopping...",
                     style="bold green"
                 )
-                break # This breaks the main learning iteration loop
-            # --- END: Patched code ---
+                break 
+            # --------------------------------
 
-            # TODO: iterating over skill can be more complex, and we should take order into account
+            # Standard Adala "Error Check"
+            skill_mismatch = feedback.match.fillna(True) == False
+            has_errors = skill_mismatch.any(axis=1).any()
+            
+            if not has_errors:
+                print_text("No errors found!")
+                continue
+
+            first_skill_with_errors = skill_mismatch.any(axis=0).idxmax()
+
+            # Iterate over skills to improve them
             for skill_output, skill_name in self.skills.get_skill_outputs().items():
                 skill = self.skills[skill_name]
                 if skill.frozen:
                     continue
 
-                # --- START: Patched code to check individual skill accuracy ---
-                # Only refine skills that are *below* the threshold
+                # Optional: Double check individual skill accuracy before improving
                 current_skill_accuracy = accuracy.get(skill_output, 0)
                 if current_skill_accuracy < accuracy_threshold:
                     print_text(
@@ -408,14 +402,12 @@ class Agent(BaseModel, ABC):
                         print_text(skill.instructions, style="bold green")
 
                     if skill_name == first_skill_with_errors:
-                        break # This breaks the inner skill loop
+                        break
                 else:
-                    # This skill is already good enough, skip refinement
                     print_text(
                         f'Skill "{skill_name}" already meets threshold ({current_skill_accuracy * 100:0.2f}%). Skipping refinement.',
                         style="bold"
                     )
-            # --- END: Patched code ---
 
         print_text("Train is done!")
 
